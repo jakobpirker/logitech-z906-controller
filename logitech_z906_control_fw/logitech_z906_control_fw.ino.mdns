@@ -1,0 +1,140 @@
+#include <Adafruit_NeoPixel.h>
+#include <ESPAsyncWebServer.h>
+#include <ESPmDNS.h>
+#include <Ticker.h>
+#include <WiFi.h>
+
+#include "logitech_z906.hpp"
+#include "rgb_status_led.hpp"
+#include "secrets.hpp"
+
+LogitechZ906 z906(Serial1, 6, true);
+RgbStatusLed status_led(8);
+Ticker audio_effect_updater;
+
+String mdns_name = "z906";
+AsyncWebServer server(80);
+
+void updateAudioEffect() {
+  if (z906.getPowerState()) {
+    StatusResponse status_response;
+    if (z906.getStatus(status_response) &&
+        status_response.digital_signal_status ==
+            static_cast<uint8_t>(AmplifierDigitalStatus::DETECTED_51)) {
+      z906.sendCommand(Command::SET_EFFECT_DISABLED);
+    } else {
+      z906.sendCommand(Command::SET_EFFECT_41);
+    }
+  }
+}
+
+void setup() {
+  status_led.init();
+  status_led.setColor(255, 0, 0);
+  status_led.setBrightness(5);
+  status_led.setPowerState(true);
+
+  Serial.begin(115200);
+  while (!Serial);
+  z906.sendCommand(Command::SET_INPUT_3);
+  z906.sendCommand(Command::SET_EFFECT_41);
+  WiFi.begin(ssid, password);
+  while (WiFi.status() != WL_CONNECTED);
+  Serial.print("\nConnected to WiFi, IP: ");
+  Serial.println(WiFi.localIP());
+
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) {
+    String power_label = z906.getPowerState() ? "Turn OFF" : "Turn ON";
+    String mute_label = z906.getMuteState() ? "Unmute" : "Mute";
+    String html = "<html><head>";
+    html += "<style>";
+    html +=
+        "body { display: flex; justify-content: center; align-items: center; "
+        "height: 100vh; flex-direction: column; font-family: Arial, "
+        "sans-serif; }";
+    html +=
+        "button { width: 80vw; height: 15vh; font-size: 5vw; margin: 10px; "
+        "border-radius: 10px; background-color: #007BFF; color: white; border: "
+        "none; cursor: pointer; }";
+    html += "button:hover { background-color: #0056b3; }";
+    html += "</style>";
+    html += "<script>";
+    html +=
+        "function togglePower() { fetch('/toggle-power').then(response => "
+        "response.text()).then(text => { "
+        "document.getElementById('power_btn').innerText = text; }); }";
+    html +=
+        "function toggleMute() { fetch('/toggle-mute').then(response => "
+        "response.text()).then(text => { "
+        "document.getElementById('mute_btn').innerText = text; }); }";
+    html += "function volumeUp() { fetch('/volume-up') }";
+    html += "function volumeDown() { fetch('/volume-down') }";
+    html += "</script>";
+    html += "</head><body>";
+    html += "<button id='power_btn' onclick='togglePower()'> " + power_label +
+            " </button>";
+    html += "<button id='vol_up_btn' onclick='volumeUp()'> + </button>";
+    html += "<button id='vol_down_btn' onclick='volumeDown()'> - </button>";
+    html += "<button id='mute_btn' onclick='toggleMute()'> " + mute_label +
+            " </button>";
+    html += "</body></html>";
+    request->send(200, "text/html", html);
+  });
+
+  server.on("/toggle-power", HTTP_GET, [](AsyncWebServerRequest* request) {
+    bool next_state = !z906.getPowerState();
+    if (next_state != z906.setPowerState(next_state)) {
+      // no connection to amplifier
+      status_led.setColor(252, 110, 3);
+      status_led.setPowerState(true);
+    } else {
+      status_led.setColor(0, 255, 0);
+      status_led.setPowerState(next_state);
+      Serial.println(next_state ? "z906 on" : "z906 off");
+    }
+    // button should display the next step
+    request->send(200, "text/plain",
+                  z906.getPowerState() ? "Turn OFF" : "Turn ON");
+  });
+
+  server.on("/toggle-mute", HTTP_GET, [](AsyncWebServerRequest* request) {
+    z906.setMuteState(!z906.getMuteState());
+    request->send(200, "text/plain", z906.getMuteState() ? "Unmute" : "Mute");
+  });
+
+  server.on("/volume-up", HTTP_GET, [](AsyncWebServerRequest* request) {
+    z906.sendCommand(Command::VOLUME_ALL_UP);
+    Serial.println("volume up");
+    request->send(200);
+  });
+
+  server.on("/volume-down", HTTP_GET, [](AsyncWebServerRequest* request) {
+    z906.sendCommand(Command::VOLUME_ALL_DOWN);
+    Serial.println("volume down");
+    request->send(200);
+  });
+  server.begin();
+
+  if (!MDNS.begin(mdns_name)) {
+    Serial.println("Error starting mDNS");
+  }
+  Serial.println("mDNS service started: " + mdns_name + ".local");
+  audio_effect_updater.attach(5.0, updateAudioEffect);
+  status_led.setPowerState(false);
+
+  z906.setPowerState(true);
+}
+
+void loop() {
+  StatusResponse status_response;
+  z906.getStatus(status_response);
+  Serial.print("volume_all (loop): ");
+  Serial.println(status_response.volume_all);
+  if (Serial.available()) {
+    Serial.print("Setting volume_all: ");
+    Serial.println(Serial.peek());
+    status_response.volume_all = Serial.read();
+    z906.setStatus(status_response);
+  }
+  delay(1000);
+}

@@ -1,0 +1,5 @@
+secrets.hpp
+.esphome/
+esphome/secrets.yaml
+__pycache__/
+.claude

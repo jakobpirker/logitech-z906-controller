@@ -1,0 +1,203 @@
+# Optional S/PDIF output for the Z906 example (z906.example.yaml). Not a configuration of its own,
+# the example includes it with the "packages:" block at its end.
+#
+# The ESP32-S3 plays audio over an optical transmitter (for example an OTJ-8 / FCR684208T jack)
+# to an optical input of the amplifier. The device then shows a media player in Home Assistant,
+# and starting playback switches the amplifier on and selects the optical input. A while after the
+# playback has stopped the amplifier is switched off again (see power_off_after).
+#
+# Needs an ESP32-S3 with Octal PSRAM (for example the N16R8 module). Variables (set in the
+# "vars:" of the packages block):
+#   pin    GPIO of the S/PDIF data line, goes to pin 3 (Vin) of the transmitter.
+#   input  Optical input of the amplifier the transmitter is wired to: "3" or "4".
+#   power_off_after  Optional. How long after the playback has stopped or paused the amplifier is switched
+#          off, default 5min. 0s switches this off. The amplifier is only switched off if the optical input
+#          `input` is still the active one, so a source you switched to meanwhile is left alone, and
+#          starting the playback again before the time is up cancels it.
+#
+# Wiring of the transmitter (FCR684208T, seen from the front, legs pointing down: 3 - 2 - 1):
+#   pin 1 GND, pin 2 Vcc to 3V3, pin 3 Vin to ${pin}. 100 nF between Vcc and GND helps against crackling.
+#
+# Input switched away: starting the playback makes this device take over the optical input. If the input is
+# changed later (remote, Home Assistant, an automation that prefers another source), the player is paused, so
+# the music does not keep running unheard and does not pull the input back with the next track. Starting the
+# playback again takes the input over again. While the device itself takes over (power-on, selecting the input)
+# changes are ignored, because the amplifier first restores its stored input.
+#
+# Volume: the volume of the media player IS the amplifier's volume (the entity `volume_percent`, so 100 % is
+# step 43). The player itself never attenuates the audio (volume_min = volume_max = 1.0), the amplifier does.
+# A jump upwards that the hub's `max_volume_jump` refuses is not applied and the player's volume goes back to
+# the real value. Changing the player's volume (Home Assistant or anything that controls the player) sets the amplifier, changing the
+# amplifier (remote, Home Assistant) moves the player's volume. Needs the entity `volume_percent` with the id
+# `z906_volume_percent` in the main configuration.
+#
+# The I2S driver insists on a LRCLK and a BCLK pin although a S/PDIF output only uses the data pin.
+# They are driven, leave them unconnected (or pick other free pins with the variables below).
+
+defaults:
+  lrclk_pin: GPIO5
+  bclk_pin: GPIO6
+  player_name: "Player" # name of the media player; None gives it the name of the device
+  power_off_after: 5min
+
+# The 8 MB of an N16R8 module are Octal PSRAM. "quad" would stop the module from booting.
+psram:
+  mode: octal
+  speed: 80MHz
+
+i2s_audio:
+  - id: spdif_i2s
+    i2s_lrclk_pin: ${lrclk_pin}
+    i2s_bclk_pin: ${bclk_pin}
+
+speaker:
+  - platform: i2s_audio
+    id: spdif_speaker
+    i2s_audio_id: spdif_i2s
+    dac_type: external
+    i2s_dout_pin: ${pin}
+    spdif_mode: true
+    use_apll: true # required for spdif_mode; the ESP32-S3 has no APLL, so this has no effect there
+    sample_rate: 48000
+    channel: stereo
+    timeout: never # keeps sending silence so the amplifier does not switch away from the input
+
+  # ESPHome does not let the media and the announcement pipeline share one speaker.
+  - platform: mixer
+    id: spdif_mixer
+    output_speaker: spdif_speaker
+    num_channels: 2
+    source_speakers:
+      - id: spdif_announcement_input
+        timeout: never
+      - id: spdif_media_input
+        timeout: never
+
+media_player:
+  - platform: speaker
+    id: spdif_player
+    name: ${player_name}
+    announcement_pipeline:
+      speaker: spdif_announcement_input
+      format: WAV
+      sample_rate: 48000
+      num_channels: 2
+    media_pipeline:
+      speaker: spdif_media_input
+      format: FLAC
+      sample_rate: 48000
+      num_channels: 2
+    # The timer that switches the amplifier off starts when the playback stops or pauses.
+    on_pause:
+      - script.execute: spdif_power_off_timer
+    on_idle:
+      - script.execute: spdif_power_off_timer
+    # No attenuation in the player, the slider is only the remote control of the amplifier's volume.
+    volume_min: 1.0
+    volume_max: 1.0
+    # The player's volume is passed on to the amplifier (only while it is on, it ignores volume commands
+    # otherwise; the next start of playback passes the volume on). The tolerance (1.7 %) is a bit more than half
+    # a step of the amplifier (43 steps, 2.3 % each), so a rounded value coming back does not set it again.
+    on_volume:
+      - if:
+          condition:
+            and:
+              - switch.is_on: z906_power
+              - lambda: 'return fabsf(id(z906_volume_percent).state - x * 100.0f) > 1.7f;'
+          then:
+            - number.set:
+                id: z906_volume_percent
+                value: !lambda 'return x * 100.0f;'
+    # Starting playback takes the amplifier over: power on, select the optical input, apply the volume (script below).
+    on_play:
+      - script.stop: spdif_power_off_timer
+      - script.execute: spdif_take_over
+
+# True while spdif_take_over runs. The amplifier restores its stored input after power-on, before the optical input
+# is selected, so changes of the input are not to be mistaken for a decision made from outside.
+globals:
+  - id: spdif_taking_over
+    type: bool
+    restore_value: false
+    initial_value: "false"
+
+# Switches the amplifier off when the playback has been stopped for power_off_after. Started when the player
+# pauses or goes idle, stopped when it plays again (mode: restart also restarts the delay if it is started again).
+# The amplifier is only touched while the optical input is active and nothing is playing or announced.
+script:
+  # The input is only selected when it differs, so every track change does not store the setting in the amplifier
+  # again. Afterwards the volume of the player is applied to the amplifier. mode: restart, so a second start
+  # (next track) does not leave the flag in a wrong state.
+  - id: spdif_take_over
+    mode: restart
+    then:
+      - lambda: 'id(spdif_taking_over) = true;'
+      - if:
+          condition:
+            switch.is_off: z906_power
+          then:
+            - switch.turn_on: z906_power
+            - wait_until:
+                condition:
+                  switch.is_on: z906_power
+                timeout: 15s
+      - if:
+          condition:
+            lambda: 'return id(z906_input).current_option() != "${input}";'
+          then:
+            - select.set:
+                id: z906_input
+                option: "${input}"
+      - delay: 2s # the amplifier restores the stored volume of the input first
+      - number.set:
+          id: z906_volume_percent
+          value: !lambda 'return id(spdif_player).volume * 100.0f;'
+      - lambda: 'id(spdif_taking_over) = false;'
+
+  - id: spdif_power_off_timer
+    mode: restart
+    then:
+      - if:
+          # "0s" (or 0ms, 0min) switches the timer off
+          condition:
+            lambda: |-
+              const std::string after = "${power_off_after}";
+              return after != "0" && after != "0s" && after != "0ms" && after != "0min";
+          then:
+            - delay: ${power_off_after}
+            - if:
+                condition:
+                  and:
+                    - not:
+                        media_player.is_playing: spdif_player
+                    - not:
+                        media_player.is_announcing: spdif_player
+                    - switch.is_on: z906_power
+                    - lambda: 'return id(z906_input).current_option() == "${input}";'
+                then:
+                  - switch.turn_off: z906_power
+
+# The other direction: a change at the amplifier (remote, Home Assistant) moves the volume of the player; a change
+# of the input pauses the player. The callbacks are registered once at boot; `!extend` cannot be used on an entity that is nested in the Z906 hub.
+esphome:
+  on_boot:
+    then:
+      - lambda: |-
+          id(z906_volume_percent).add_on_state_callback([](float volume_percent) {
+            if (std::isnan(volume_percent) ||
+                fabsf(id(spdif_player).volume * 100.0f - volume_percent) <= 1.7f)
+              return;
+            auto call = id(spdif_player).make_call();
+            call.set_volume(volume_percent / 100.0f);
+            call.perform();
+          });
+          // Another input than ${input} is chosen while playing: pause (not while this device takes over).
+          id(z906_input).add_on_state_callback([](size_t index) {
+            if (id(spdif_taking_over) || !id(z906_power).state ||
+                id(spdif_player).state != media_player::MEDIA_PLAYER_STATE_PLAYING)
+              return;
+            const char *option = id(z906_input).option_at(index);
+            if (option == nullptr || strcmp(option, "${input}") == 0)
+              return;
+            id(spdif_player).make_call().set_command(media_player::MEDIA_PLAYER_COMMAND_PAUSE).perform();
+          });

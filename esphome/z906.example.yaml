@@ -1,0 +1,151 @@
+# Example ESPHome configuration for the Logitech Z906 controller (ESP32-S3), with an optional
+# S/PDIF output at the end of the file.
+# Copy secrets.example.yaml to secrets.yaml and fill in your WiFi credentials and an API key.
+#
+# Pins used on the ESP32-S3 (3.3 V logic, like every ESP32; mind the voltage levels of the amplifier):
+#   GPIO7   UART TX to the amplifier
+#   GPIO15  UART RX from the amplifier
+#   GPIO42  power pin (switches the amplifier's control side on through a transistor)
+# Which console pin goes where, the transistor circuit and the S/PDIF pins: README, section "Wiring".
+# Do not use GPIO0, 3, 45, 46 (strapping), 19, 20 (USB), 26-37 (flash and Octal PSRAM of N16R8 modules)
+# (GPIO43 and 44, the UART0 pins, are free here: the log goes over the native USB port. Keep them free if you set
+# `logger: hardware_uart: UART0`.) For another board change the board, the flash size and the pins.
+
+esphome:
+  name: z906
+  friendly_name: "Z906" # Home Assistant shows the entities as "Z906 Power", "Z906 Volume", ...
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB # N16R8 module, adapt to yours
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# One key for both: it encrypts the connection to Home Assistant and the updates over WiFi.
+# Create it with `openssl rand -base64 32`. There is no separate OTA password.
+api:
+  encryption:
+    key: !secret api_key
+ota:
+  - platform: esphome
+    encryption:
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+  # or straight from git:
+  # - source: github://<user>/logitech-z906-controller
+  #   components: [logitech_z906]
+
+uart:
+  id: z906_uart
+  tx_pin: GPIO7 # adapt to your wiring
+  rx_pin: GPIO15 # (TX and RX the wrong way round means no answer from the amplifier; mind the voltage levels!)
+  baud_rate: 57600
+  data_bits: 8
+  parity: ODD
+  stop_bits: 1
+
+logitech_z906:
+  id: z906
+  uart_id: z906_uart
+  power_pin: GPIO42 # the same job as POWER_PIN in the Arduino sketch
+  update_interval: 2s
+  # boot_delay: 800ms     # wait after switching the power pin before talking to the amp
+  # default_input: "3"    # applied after power-on (1-5, AUX)
+  # default_effect: "4.1" # applied after power-on (3D, 4.1, 2.1, None)
+  # auto_effect: false    # default of the Auto Effect switch for inputs that have no value of their own
+  # per_input_settings: true  # remember volume and Auto Effect per input and restore them when the input changes
+  # restrict_effects: true    # only accept the effects the active input accepts (digital inputs 3-5 depend on the signal)
+  # max_volume_jump: 9   # largest increase of the master volume (steps) one change from outside may cause, bigger jumps are ignored (0 = off)
+  # readout_interval: 60s # how often temperatures, idle time and input gain are read (only if used)
+  # save_settings_on_change: true        # SAVE_SETTINGS after selecting an input or effect
+  # reapply_effect_on_power_on: true      # send the stored effect of the active input again after power-on
+  # reapply_effect_on_input_change: true # same after selecting an input
+
+switch:
+  - platform: logitech_z906
+    power:
+      name: "Power"
+      id: z906_power # used by the optional S/PDIF output below
+    mute:
+      name: "Mute"
+    # Effect "None" while the amplifier receives a 5.1 digital signal, 4.1 otherwise. A setting of the
+    # active input: the switch follows the input, the value of every input is remembered (flash).
+    # Switchable in Home Assistant (device page, "Configuration"), off until you switch it on.
+    auto_effect:
+      name: "Auto Effect"
+
+number:
+  - platform: logitech_z906
+    volume:
+      name: "Volume"
+    # Levels of the single channels. Settings: Home Assistant keeps them out of the automatically
+    # generated dashboards and lists them in the "Configuration" section of the device page.
+    rear_volume:
+      name: "Rear Volume"
+    center_volume:
+      name: "Center Volume"
+    subwoofer_volume:
+      name: "Subwoofer Volume"
+    # Master volume in percent (0 - 100, 100 % is step 43), for external controllers that need a percentage.
+    volume_percent:
+      name: "Volume Percent"
+      id: z906_volume_percent # used by the optional S/PDIF output below
+
+select:
+  - platform: logitech_z906
+    input:
+      name: "Input"
+      id: z906_input # used by the optional S/PDIF output below
+    effect:
+      name: "Effect"
+
+# Diagnostic entities, shown in the "Diagnostic" section of the device page (not on the
+# automatically generated dashboards). Add `disabled_by_default: true` to an entity to hide it
+# completely until you enable it in Home Assistant (Settings -> Entities).
+sensor:
+  - platform: logitech_z906
+    temperature_1:
+      name: "Temperature 1"
+    temperature_2:
+      name: "Temperature 2"
+    temperature_3:
+      name: "Temperature 3"
+    idle_time:
+      name: "Idle Time"
+    input_gain:
+      name: "Input Gain"
+
+text_sensor:
+  - platform: logitech_z906
+    digital_signal:
+      name: "Digital Signal"
+    firmware_version:
+      name: "Firmware Version"
+
+binary_sensor:
+  - platform: logitech_z906
+    auto_standby:
+      name: "Auto Standby"
+
+# Optional S/PDIF output (needs an ESP32-S3 with Octal PSRAM, for example the N16R8 module):
+# remove the "#" in front of the lines below. The device then also plays audio over an optical
+# transmitter wired to `pin`; starting playback switches the amplifier on and selects `input`, and
+# some time after the playback has stopped the amplifier is switched off again (`power_off_after`).
+# Wiring, pins and details: packages/spdif-output.yaml (keep that file next to this one).
+#
+# packages:
+#   spdif_output: !include
+#     file: packages/spdif-output.yaml
+#     vars:
+#       pin: GPIO41 # data line to the optical transmitter
+#       input: "3" # optical input of the amplifier the transmitter is wired to: "3" or "4"
+#       # power_off_after: 5min # optional: switch the amplifier off this long after the playback stopped (0s = never)

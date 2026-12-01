@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="910" viewBox="0 0 1100 910" font-family="Helvetica, Arial, sans-serif">
+  <title>ESP32-S3 to Logitech Z906: wiring</title>
+  <desc>UART, power transistor circuit and optional S/PDIF transmitter between an ESP32-S3 and the Z906 console (DE-15)</desc>
+  <defs>
+    <marker id="arrBlue" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="11" refY="6" orient="auto-start-reverse"><path d="M0,0 L12,6 L0,12 z" fill="#1f6fb2"/></marker>
+    <marker id="arrGreen" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="11" refY="6" orient="auto"><path d="M0,0 L12,6 L0,12 z" fill="#2a8a4a"/></marker>
+  </defs>
+
+  <rect width="1100" height="910" fill="#ffffff"/>
+  <text x="550" y="38" font-size="24" font-weight="bold" text-anchor="middle" fill="#222">ESP32-S3 to Logitech Z906: wiring</text>
+  <text x="550" y="60" font-size="13" text-anchor="middle" fill="#666">3.3 V logic everywhere. All ground symbols and GND pins are one common ground.</text>
+
+  <!-- ===================== ESP32-S3 ===================== -->
+  <rect x="40" y="80" width="210" height="730" rx="12" fill="#eef2f6" stroke="#44546a" stroke-width="2"/>
+  <text x="145" y="106" font-size="16" font-weight="bold" text-anchor="middle" fill="#222">ESP32-S3</text>
+  <text x="145" y="124" font-size="12" text-anchor="middle" fill="#555">DevKitC-1, N16R8</text>
+
+  <g font-size="14" fill="#222" text-anchor="end">
+    <text x="238" y="165">GPIO15  (UART RX)</text>
+    <text x="238" y="215">GPIO7  (UART TX)</text>
+    <text x="238" y="435">GPIO42  (power)</text>
+    <text x="238" y="655">GPIO41  (S/PDIF data)</text>
+    <text x="238" y="710">3V3</text>
+    <text x="238" y="765">GND</text>
+  </g>
+  <g fill="#222">
+    <circle cx="250" cy="160" r="5"/><circle cx="250" cy="210" r="5"/><circle cx="250" cy="430" r="5"/>
+    <circle cx="250" cy="650" r="5"/><circle cx="250" cy="705" r="5"/><circle cx="250" cy="760" r="5"/>
+  </g>
+  <g font-size="12" fill="#666" text-anchor="start">
+    <text x="56" y="500">Power the ESP over its own</text>
+    <text x="56" y="516">USB-C port (not from console</text>
+    <text x="56" y="532">pin 11, too weak for WiFi).</text>
+    <text x="56" y="570">GPIO5, GPIO6: I2S clocks of</text>
+    <text x="56" y="586">the S/PDIF output, leave them</text>
+    <text x="56" y="602">unconnected (not shown).</text>
+  </g>
+
+  <!-- ===================== Z906 console ===================== -->
+  <rect x="880" y="80" width="180" height="480" rx="12" fill="#f5efe6" stroke="#7a5c2e" stroke-width="2"/>
+  <text x="970" y="106" font-size="16" font-weight="bold" text-anchor="middle" fill="#222">Z906 console</text>
+  <text x="970" y="124" font-size="12" text-anchor="middle" fill="#555">DE-15 connector</text>
+  <g font-size="14" fill="#222">
+    <text x="896" y="165">12  TX</text>
+    <text x="896" y="215">13  RX</text>
+    <text x="896" y="385">15  console enable</text>
+    <text x="896" y="505">6  GND</text>
+    <text x="896" y="545" fill="#888">11  3V3 (not used)</text>
+  </g>
+  <g fill="#222">
+    <circle cx="880" cy="160" r="5"/><circle cx="880" cy="210" r="5"/><circle cx="880" cy="380" r="5"/>
+    <circle cx="880" cy="500" r="5"/><circle cx="880" cy="540" r="5" fill="#bbb"/>
+  </g>
+
+  <!-- ===================== UART ===================== -->
+  <path d="M254,160 L876,160" stroke="#1f6fb2" stroke-width="2.5" fill="none" marker-start="url(#arrBlue)"/>
+  <text x="565" y="150" font-size="13" text-anchor="middle" fill="#1f6fb2">console TX to ESP RX</text>
+  <path d="M254,210 L876,210" stroke="#2a8a4a" stroke-width="2.5" fill="none" marker-end="url(#arrGreen)"/>
+  <text x="565" y="200" font-size="13" text-anchor="middle" fill="#2a8a4a">ESP TX to console RX</text>
+  <text x="565" y="236" font-size="12" text-anchor="middle" fill="#666">57600 baud, 8 data bits, odd parity, 1 stop bit</text>
+
+  <!-- ===================== power transistor circuit ===================== -->
+  <rect x="285" y="262" width="575" height="288" rx="10" fill="#fffaf0" stroke="#e0b96a" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="300" y="283" font-size="13" font-weight="bold" fill="#b9791f">Power circuit</text>
+
+  <!-- GPIO42 -> 1k -> base -->
+  <path d="M255,430 L300,430" stroke="#d9822b" stroke-width="2.5" fill="none"/>
+  <rect x="300" y="421" width="56" height="18" fill="#fff" stroke="#333" stroke-width="2"/>
+  <text x="328" y="414" font-size="13" text-anchor="middle" fill="#222">1 k&#937;</text>
+  <path d="M356,430 L450,430" stroke="#d9822b" stroke-width="2.5" fill="none"/>
+
+  <!-- NPN transistor -->
+  <circle cx="490" cy="430" r="44" fill="none" stroke="#aaa" stroke-width="1.5"/>
+  <path d="M450,400 L450,460" stroke="#222" stroke-width="3.5" fill="none"/>
+  <path d="M450,415 L500,385 L500,380" stroke="#222" stroke-width="2.5" fill="none"/>
+  <path d="M450,445 L500,475 L500,510" stroke="#222" stroke-width="2.5" fill="none"/>
+  <polygon points="500,475 485.4,472.1 490.6,463.5" fill="#222"/>
+  <text x="436" y="404" font-size="12" font-weight="bold" fill="#666" text-anchor="end">B</text>
+  <text x="512" y="402" font-size="12" font-weight="bold" fill="#666">C</text>
+  <text x="512" y="494" font-size="12" font-weight="bold" fill="#666">E</text>
+  <text x="400" y="486" font-size="13" fill="#222" text-anchor="middle">NPN</text>
+
+  <!-- emitter to ground -->
+  <g stroke="#222" stroke-width="2">
+    <path d="M490,510 L510,510"/><path d="M494,516 L506,516"/><path d="M498,522 L502,522"/>
+  </g>
+
+  <!-- collector -> pin 15, with 10k pull-up to 3V3 -->
+  <path d="M500,380 L875,380" stroke="#d9822b" stroke-width="2.5" fill="none"/>
+  <text x="700" y="372" font-size="13" text-anchor="middle" fill="#b9791f">to console pin 15</text>
+  <circle cx="620" cy="380" r="4" fill="#d9822b"/>
+  <path d="M620,380 L620,352" stroke="#c0392b" stroke-width="2.5" fill="none"/>
+  <rect x="611" y="312" width="18" height="40" fill="#fff" stroke="#333" stroke-width="2"/>
+  <text x="640" y="337" font-size="13" fill="#222">10 k&#937;</text>
+  <path d="M620,312 L620,298" stroke="#c0392b" stroke-width="2.5" fill="none"/>
+  <path d="M608,298 L632,298" stroke="#c0392b" stroke-width="3" fill="none"/>
+  <text x="645" y="302" font-size="13" fill="#c0392b">3V3</text>
+  <text x="640" y="425" font-size="12" fill="#666">GPIO42 high: transistor on,</text>
+  <text x="640" y="441" font-size="12" fill="#666">console pin 15 ("Console Enable")</text>
+  <text x="640" y="457" font-size="12" fill="#666">is pulled to GND (console present).</text>
+  <text x="640" y="473" font-size="12" fill="#666">GPIO42 low: pulled up by the 10 k&#937;.</text>
+
+  <!-- console GND -->
+  <path d="M880,500 L830,500 L830,516" stroke="#222" stroke-width="2.5" fill="none"/>
+  <g stroke="#222" stroke-width="2">
+    <path d="M820,516 L840,516"/><path d="M824,522 L836,522"/><path d="M828,528 L832,528"/>
+  </g>
+
+  <!-- ===================== optional S/PDIF ===================== -->
+  <rect x="285" y="600" width="770" height="200" rx="10" fill="#f7f2fb" stroke="#a37bc9" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="300" y="621" font-size="13" font-weight="bold" fill="#7a4aa8">Optional S/PDIF output</text>
+
+  <!-- transmitter jack -->
+  <rect x="640" y="630" width="190" height="150" rx="8" fill="#fff" stroke="#7a4aa8" stroke-width="2"/>
+  <text x="735" y="652" font-size="13" font-weight="bold" text-anchor="middle" fill="#222">Optical transmitter</text>
+  <text x="735" y="668" font-size="12" text-anchor="middle" fill="#555">OTJ-8 / FCR684208T</text>
+  <g font-size="13" fill="#222">
+    <text x="654" y="699">3  Vin</text>
+    <text x="654" y="734">2  Vcc</text>
+    <text x="654" y="769">1  GND</text>
+  </g>
+  <g fill="#222">
+    <circle cx="640" cy="695" r="5"/><circle cx="640" cy="730" r="5"/><circle cx="640" cy="765" r="5"/>
+  </g>
+
+  <!-- GPIO41 -> Vin -->
+  <path d="M255,650 L600,650 L600,695 L635,695" stroke="#7a4aa8" stroke-width="2.5" fill="none"/>
+  <!-- 3V3 -> Vcc -->
+  <path d="M255,705 L540,705 L540,730 L635,730" stroke="#c0392b" stroke-width="2.5" fill="none"/>
+  <!-- GND -> GND -->
+  <path d="M255,760 L470,760 L470,765 L635,765" stroke="#222" stroke-width="2.5" fill="none"/>
+  <!-- optional 100 nF between Vcc and GND -->
+  <path d="M580,730 L580,742" stroke="#555" stroke-width="2" fill="none"/>
+  <path d="M570,742 L590,742" stroke="#555" stroke-width="3" fill="none"/>
+  <path d="M570,750 L590,750" stroke="#555" stroke-width="3" fill="none"/>
+  <path d="M580,750 L580,765" stroke="#555" stroke-width="2" fill="none"/>
+  <circle cx="580" cy="730" r="3.5" fill="#c0392b"/><circle cx="580" cy="765" r="3.5" fill="#222"/>
+  <text x="560" y="750" font-size="12" text-anchor="end" fill="#555">100 nF (optional)</text>
+
+  <!-- Toslink cable to the amplifier -->
+  <path d="M830,730 L880,730" stroke="#7a4aa8" stroke-width="6" stroke-dasharray="3 5" fill="none"/>
+  <text x="855" y="718" font-size="11" text-anchor="middle" fill="#7a4aa8">Toslink</text>
+  <rect x="880" y="685" width="160" height="90" rx="8" fill="#f5efe6" stroke="#7a5c2e" stroke-width="2"/>
+  <text x="960" y="712" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">Z906</text>
+  <text x="960" y="732" font-size="13" text-anchor="middle" fill="#222">optical input</text>
+  <text x="960" y="750" font-size="13" text-anchor="middle" fill="#222">3 or 4</text>
+
+  <!-- ===================== notes ===================== -->
+  <text x="40" y="838" font-size="12" fill="#666">The transistor circuit: 10 k&#937; to 3V3, 1 k&#937; to the GPIO, pin 15 = collector of an NPN transistor.</text>
+  <text x="40" y="856" font-size="12" fill="#666">Base to the 1 k&#937;, emitter to GND, collector to pin 15 is the usual open-collector arrangement. Check it against your build.</text>
+  <text x="40" y="874" font-size="12" fill="#666">Transmitter pins seen from the front of the jack, legs pointing down: 3 - 2 - 1 from left to right. Details: README, section "Wiring".</text>
+  <text x="40" y="892" font-size="12" fill="#666">Pin 15 is called "Console Enable" and has to be connected to GND; the amplifier does not work without a console.</text>
+</svg>
